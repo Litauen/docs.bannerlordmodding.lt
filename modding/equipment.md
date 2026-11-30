@@ -179,3 +179,5 @@ EquipWeaponToExtraSlotAndWield(ref MissionWeapon weapon)
 RemoveEquippedWeapon(EquipmentIndex slotIndex)
 
 ```
+
+`DropItem` from `OnAgentRemoved` or `OnAgentPanicked` is reported to crash on 1.5.x. See [Dropping a weapon](/modding/agents/#dropping-a-weapon).
