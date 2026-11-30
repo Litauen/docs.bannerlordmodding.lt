@@ -87,6 +87,15 @@ BoneBodyPartType blow.VictimBodyPart
 
 ```
 
+## OnAgentRemoved / OnAgentPanicked
+
+``` cs
+void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow blow)
+void OnAgentPanicked(Agent affectedAgent)
+```
+
+`OnAgentRemoved` runs after `Mission` has set `agent.State`, so `IsActive()` is already false. `OnAgentPanicked` only notifies behaviors. `MissionAgentPanicHandler` acts on the next `OnPreMissionTick`. Calling `Agent.DropItem` from either callback is reported as an `AccessViolationException` on 1.5.x. See [Dropping a weapon](/modding/agents/#dropping-a-weapon).
+
 
 ## Teams
 
