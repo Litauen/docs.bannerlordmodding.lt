@@ -509,13 +509,90 @@ Also depends on the culture.
 
 ## Crime Rating
 
+The rating is stored on the faction, not on the hero. `Kingdom` and `Clan` both implement `IFaction.MainHeroCrimeRating`. A settlement reads `settlement.MapFaction`: the kingdom, or the owner clan when the fief has no kingdom. Each faction has its own number. Max is 100 (`GetMaxCrimeRating`).
 
 ``` cs
-Kingdom.MainHeroCrimeRating
-
-public float MainHeroCrimeRating { get; set; }
+float rating = Settlement.CurrentSettlement.MapFaction.MainHeroCrimeRating;
+float perDay = Settlement.CurrentSettlement.MapFaction.DailyCrimeRatingChange; // explained: DailyCrimeRatingChangeExplained
 ```
 
+Pass a delta to the action. `GetEffectiveCrimeChange` starts from that delta. A positive delta applies `HonorCrimeIncreaseSlowEffect` as a factor, then adds the current rating onto the same base. `ExplainedNumber` is `base × (1 + factors)`, so the factor multiplies `(current + delta)`, not the delta alone. The result is clamped to 0..100. A negative delta skips that factor. The event receives the clamped change (`new − current`). `showNotification` defaults to true.
+
+``` cs
+ChangeCrimeRatingAction.Apply(faction, 10f);
+ChangeCrimeRatingAction.Apply(faction, -5f, false);
+
+CampaignEvents.CrimeRatingChanged.AddNonSerializedListener(this, OnCrimeRatingChanged);
+// void OnCrimeRatingChanged(IFaction faction, float deltaCrimeAmount)
+```
+
+Writing `faction.MainHeroCrimeRating` stores the float and skips the clamp, the quick info, the war check, and `CrimeRatingChanged`.
+
+When the new rating is at least `DeclareWarCrimeRatingThreshold` (60), the player leads their map faction, that faction is someone else, and the two are not already at war, `Apply` also calls `ChangeRelationAction.ApplyPlayerRelation(faction.Leader, -10)` and `DeclareWarAction.ApplyByCrimeRatingChange(faction, Hero.MainHero.MapFaction)`.
+
+??? info "DefaultCrimeModel bands"
+    * any: `> 0` — `DoesPlayerHaveAnyCrimeRating`
+    * mild: `> 0` and `<= 30` — `IsPlayerCrimeRatingMild`
+    * moderate: `> 30` and `<= 65` — `IsPlayerCrimeRatingModerate`
+    * severe: `>= 65` — `IsPlayerCrimeRatingSevere`
+
+    A rating of 65 is both moderate and severe. The pay menu tests moderate first, so at 65 the severe-only options (gold plus punishment, execution) are not offered.
+
+### Raise
+
+`BeHostileAction` adds `10 × value` on the defender's faction when the attacker leader is the player, the sides are not at war, and the defender is a village, a villager party, or a caravan. Minor coercion is 1, major coercion is 2, an encounter is 6 (+60 before the Honor factor). `ApplyEncounterHostileAction` uses 6 when `EncounterModel.IsEncounterExemptFromHostileActions` is false. When the attacker is `PartyBase.MainParty`, the map factions differ, and they are not at war, it then calls `ChangeRelationAction.ApplyPlayerRelation` on the defender leader for −10 and `DeclareWarAction.ApplyByPlayerHostility`.
+
+These menus add 10 with `Settlement.CurrentSettlement.MapFaction`:
+
+* `menu_sneak_into_town_caught` on init
+* `settlement_player_run_away_when_disguise` continue (`escape_continue_on_consequence`)
+* `town_caught_by_guards` Continue, when access is limited for `CrimeRating` (`caught_outside_menu_criminal_on_consequence`), then `town_inside_criminal`
+
+`HonorCrimeIncreaseSlowEffect` runs only on a positive delta. Devious (−1) is factor −0.4, so the stored rating becomes 60% of `(current + delta)`. Deceitful (−2) is factor −0.8, so it becomes 20%. A rating of 50 plus 10 with Deceitful becomes 12. Honorable does not change a gain.
+
+Each town in that faction where the player owns at least one alley adds 0.5 per day (`DefaultAlleyModel.GetDailyCrimeRatingOfAlley`). Extra alleys in the same town do not add again. That term is applied even when the rating is 0, so alleys raise a clean faction.
+
+### Lower
+
+`CrimeCampaignBehavior` applies `DailyCrimeRatingChange` every day with `showNotification: false`, for each non-bandit clan and each kingdom that is not eliminated. The decay terms run only while the rating is above 0. Honor and White Lies are factors on the whole daily sum, alleys included, and they are skipped at 0.
+
+??? info "Daily change before Honor and perks"
+    * your own clan, or a kingdom you rule: −5
+    * you belong to that kingdom: −1.5
+    * that clan shares your kingdom: −1.25
+    * the player clan itself is at war with that faction (`Clan.IsAtWarWith`, the clan's own stance, not its kingdom's): −0.25
+    * otherwise, including a vassal whose kingdom is at war: −1
+    * each town where you own at least one alley: +0.5
+
+`HonorCrimeDecaySlowEffect`: Honor +1 is −40%, Honor +2 is −80%. `DefaultPerks.Roguery.WhiteLies` (personal) is +20% (`PrimaryBonus` 0.2, `AddFactor`).
+
+`PayForCrimeAction.Apply(faction, CrimeModel.PaymentMethod)` sets the rating to `min(current, GetCrimeRatingAfterPunishment())`. That leftover is 25, so a payment leaves a mild rating. Gold and influence are priced on the part above `GetMinAcceptableCrimeRating`: 20 for your own map faction, 30 for any other. Gold is `(int)(excess ^ 1.2 × 100)`. Influence is `excess ^ 1.2`. Punishment and execution have no gold cost.
+
+??? info "town_inside_criminal"
+    The pay options use the settlement map faction's band. Same kingdom is `IsCriminalPlayerInSameKingdomOf`: the faction is the player clan or the player's kingdom, or both clans share one `Kingdom` reference. Two clans with `Kingdom == null` match.
+    * moderate: gold
+    * moderate, same kingdom: influence
+    * moderate, another faction: corporal punishment
+    * severe, same kingdom: gold or influence
+    * severe, another faction: gold and punishment together
+    * severe, another faction, and gold is below the fine: execution
+    * same kingdom: "Ignore the charges" opens the town and leaves the rating unchanged
+
+Corporal punishment rolls a death chance of `clamp(1 - hitPoints × 0.01, 0.001, 1) × 0.25`. Execution always calls `KillCharacterAction.ApplyByMurder`. Either death skips the rating write in `PayForCrimeAction`. The main hero's death then sets the rating to 0 on every non-eliminated non-bandit clan and every non-eliminated kingdom.
+
+Making peace, when one side is the player's map faction, cuts the other faction's rating to 30 if it is higher (`DeclareWarCrimeRatingThreshold × 0.5`).
+
+### Where it is checked
+
+Towns. Same faction, moderate or severe: entry stays `FullAccess`, with `PreliminaryActionType.FaceCharges` and obligation `Optional`. Town init then switches to `town_inside_criminal`. Neutral, moderate or severe: `LimitedAccess`, solution `Disguise`, reason `CrimeRating`. The outside option opens `town_discuss_criminal_surrender`. Mild crime takes neither of those town paths.
+
+Castles. Same faction does not set `FaceCharges`. A neutral castle with any rating above 0 is `NoAccess` with reason `CrimeRating`, and that includes mild.
+
+The player's own clan fief (`OwnerClan == Hero.MainHero.Clan`) is `FullAccess` with no crime test, for a town or a castle. A same-faction town or castle whose garrison party is missing or has no members is also `FullAccess` / `Direct` before those crime checks, so town init opens `town`.
+
+In captivity, `PlayerCaptivityCampaignBehavior.CheckCaptivityChange` opens `menu_captivity_end_no_more_enemies` when the captor is not at war with the main party and either the captor's map faction is the main party's map faction, or the rating is neither moderate nor severe. The same menu opens when the captor is a village, a villager party, or a caravan, with no war or crime test.
+
+Console: `campaign.print_criminal_ratings`.
 
 ## Kill Hero
 
