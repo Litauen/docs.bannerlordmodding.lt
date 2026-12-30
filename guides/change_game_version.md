@@ -1,5 +1,11 @@
 # How to change game version
 
+!!! danger "Copy your saves first"
+
+    Saves are in Documents, not in the game folder, so neither method below backs them up. A save made in a newer version may not load in an older one. See [where the saves are](/guides/how_to_send_a_save_file/) and this general guide on [saves and Steam Cloud when you switch versions](https://steamvaults.org/blog/steam-client-beta-vs-game-beta-branches#saves-mods-multiplayer){target=_blank}.
+
+Steam now calls the `Betas` page `Game Versions & Betas`. The screenshots below show the old name.
+
 ## Update the game, leave old mods
 
 !!! danger "This simple method changes game version but does not change your installed mods, so big chance game will crash because not all mods will be compatible with the new game version."
@@ -37,7 +43,7 @@ I put version number at the end of the backup file.
 
 ![](/pics/kf6adV7.png)
 
-4) Start the Steam, RMB on Bannerlord -> Properties -> Betas -> Select the version you need, wait till the installation finishes.
+4) Start the Steam, RMB on Bannerlord -> Properties -> Game Versions & Betas -> Select the version you need, wait till the installation finishes.
 
 ![](/pics/YKdZIyk.png)
 
