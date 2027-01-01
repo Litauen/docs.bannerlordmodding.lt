@@ -2,6 +2,52 @@
 
 `\SceneObj\Main_map\scene.xscene` Main Map's scene XML file (edit with any text/XML editor)
 
+## Map camera borders
+
+`flora_bounding_rect` is the flora / terrain extent. The world-map camera clamp comes from two named entities. On campaign load, `MapScene.Load` reads their world origins into scene caches, then `Campaign.LoadMapScene` copies those values through `GetMapBorders`:
+
+- `border_min` X/Y → `Campaign.MapMinimumPosition`
+- `border_max` X/Y → `Campaign.MapMaximumPosition`
+- `border_max` Z → `Campaign.MapMaximumHeight`
+
+`MapCameraView.ComputeMapCamera` then clamps the camera look-at point to that XY rectangle. Lower `border_min` X to let the camera travel farther west. Raise `border_max` X / Y for east / north. `border_min` Z is unused.
+
+SandBox `Main_map`:
+
+```xml
+<flora_bounding_rect min="0.000, 0.000" max="848.000, 848.000"/>
+
+<game_entity name="border_min" old_prefab_name="">
+    <transform position="62.000, 30.000, 0.000" rotation_euler="0.000, 0.000, 0.000"/>
+</game_entity>
+
+<game_entity name="border_max" old_prefab_name="">
+    <transform position="790.000, 640.000, 620.000" rotation_euler="0.000, 0.000, 0.000"/>
+</game_entity>
+```
+
+War Sails `Main_map` uses a larger terrain and a tighter inset:
+
+```xml
+<flora_bounding_rect min="0.000, 0.000" max="1040.000, 1040.000"/>
+
+<game_entity name="border_min" old_prefab_name="">
+    <transform position="13.353, 6.733, 0.000" rotation_euler="0.000, 0.000, 0.000"/>
+</game_entity>
+
+<game_entity name="border_max" old_prefab_name="">
+    <transform position="992.535, 937.948, 756.484" rotation_euler="0.000, 0.000, 0.000"/>
+</game_entity>
+```
+
+Both entities must exist. `MapScene.Load` calls `GetFirstEntityWithName("border_min")` / `"border_max"` and reads the global frame with no null check.
+
+The same borders are also returned by `IMapScene.GetMapBorders`. `NavigationHelper.FindPointAroundPosition` and `FindReachablePointAroundPosition` keep random reachable-point searches inside that box. A War Sails storm deactivates when its position leaves the same rectangle.
+
+Reload the campaign after editing these transforms. The values are cached when the map scene loads.
+
+!!! abstract "Related code: MapScene.Load, Campaign.LoadMapScene, MapCameraView.ComputeMapCamera, MapCameraView.MaximumCameraHeight"
+
 ## 1.3 DLC related changes
 
 ### town
